@@ -231,6 +231,37 @@ footer{border-top:2px solid var(--ink);padding:36px 0;font-size:.85rem;color:var
 const SUPABASE_URL = "https://wxnsyiuoggwpaedwhbdr.supabase.co";
 const SUPABASE_KEY = "sb_publishable_AN9fkQ7x8mME-oVTVxKv9Q_7hB7q4yM";
 
+const $ = s => document.querySelector(s);
+const TIERS = [{min:1,p:18,l:"1-4"},{min:5,p:17.5,l:"5-9"},{min:10,p:17,l:"10-14"},{min:15,p:16.5,l:"15+"}];
+const KINDS = ["coat","sweater","hoodie","jeans","scarf","beanie"];
+const gm = k => `<svg class="g" viewBox="0 0 100 100"><use href="#${k}"/></svg>`;
+const fmt = n => n.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2}) + " €";
+
+/* marquee */
+$("#marq").innerHTML = Array(2).fill(KINDS.map(k=>gm(k)+"<span>Invierno <b>vintage</b></span>").join("")).join("");
+
+/* calculadora */
+const rng=$("#rng"), tiersEl=$("#tiers");
+tiersEl.innerHTML = TIERS.map((t,i)=>`<div class="tier" style="height:${58+i*14}%">${t.l} kg<b>${String(t.p).replace(".",",")}€</b></div>`).join("");
+let shown=0;
+function calc(){
+  const kg=+rng.value, tier=[...TIERS].reverse().find(t=>kg>=t.min);
+  $("#kg").textContent=kg;
+  rng.style.setProperty("--p",((kg-1)/39*100)+"%");
+  [...tiersEl.children].forEach((e,i)=>e.classList.toggle("on",TIERS[i]===tier));
+  $("#ppk").textContent=String(tier.p).replace(".",",");
+  $("#tot").textContent=fmt(kg*tier.p);
+  const n=Math.min(kg*3,90); $("#tag").textContent="≈ "+kg*3+" prendas";
+  const box=$("#items");
+  while(shown<n){box.insertAdjacentHTML("beforeend",gm(KINDS[(shown*7+3)%6]));shown++}
+  while(shown>n){box.lastElementChild.remove();shown--}
+}
+rng.addEventListener("input",calc); calc();
+
+/* aparición al hacer scroll */
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}}),{threshold:.05});
+document.querySelectorAll(".rv").forEach((e,i)=>{e.style.transitionDelay=(i%4)*70+"ms";io.observe(e)});
+
 /* chat */
 const msgs=$("#msgs"), stat=$("#demo"), seen=new Set();
 let sb=null, cid=null;
