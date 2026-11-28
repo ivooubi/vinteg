@@ -219,69 +219,22 @@ footer{border-top:2px solid var(--ink);padding:36px 0;font-size:.85rem;color:var
  <div class="chatbox rv">
   <div class="chead"><span class="pulse"></span>Chat con el proveedor</div>
   <div class="msgs" id="msgs" aria-live="polite"></div>
-  <p class="demo" id="demo" hidden>Modo demostración: configura Supabase en el código para enviar mensajes reales.</p>
+  <p class="demo" id="demo" hidden></p>
   <form class="cform" id="cf"><input id="ci" placeholder="Escribe tu mensaje…" autocomplete="off" aria-label="Mensaje" required><button class="btn" type="submit">Enviar</button></form>
  </div>
 </div></section>
 
 <footer><div class="wrap">VINTAGE/KG · Ropa de invierno vintage para revendedores · Te lo mando en 24 h</div></footer>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.min.js"></script>
 <script>
-/* ============ CONFIGURACIÓN SUPABASE ============
- Pega aquí tus datos (Project Settings > API). La clave "anon" es pública por diseño.
- Ejecuta este SQL en Supabase (SQL Editor):
-
- create table messages(
-   id bigint generated always as identity primary key,
-   conversation_id text not null,
-   sender text not null check (sender in ('client','provider')),
-   body text not null,
-   created_at timestamptz default now());
- alter table messages enable row level security;
- create policy "leer" on messages for select using (true);
- create policy "enviar cliente" on messages for insert with check (sender='client');
- alter publication supabase_realtime add table messages;
- (Para producción, restringe "leer" por conversation_id o usa Auth.)
-================================================= */
-const SUPABASE_URL = "";      // https://xxxx.supabase.co
-const SUPABASE_KEY = "";      // anon public key
-
-const $ = s => document.querySelector(s);
-const TIERS = [{min:1,p:18,l:"1-4"},{min:5,p:17.5,l:"5-9"},{min:10,p:17,l:"10-14"},{min:15,p:16.5,l:"15+"}];
-const KINDS = ["coat","sweater","hoodie","jeans","scarf","beanie"];
-const gm = k => `<svg class="g" viewBox="0 0 100 100"><use href="#${k}"/></svg>`;
-const fmt = n => n.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2}) + " €";
-
-/* marquee */
-$("#marq").innerHTML = Array(2).fill(KINDS.map(k=>gm(k)+"<span>Invierno <b>vintage</b></span>").join("")).join("");
-
-/* calculadora */
-const rng=$("#rng"), tiersEl=$("#tiers");
-tiersEl.innerHTML = TIERS.map((t,i)=>`<div class="tier" style="height:${58+i*14}%">${t.l} kg<b>${String(t.p).replace(".",",")}€</b></div>`).join("");
-let shown=0;
-function calc(){
-  const kg=+rng.value, tier=[...TIERS].reverse().find(t=>kg>=t.min);
-  $("#kg").textContent=kg;
-  rng.style.setProperty("--p",((kg-1)/39*100)+"%");
-  [...tiersEl.children].forEach((e,i)=>e.classList.toggle("on",TIERS[i]===tier));
-  $("#ppk").textContent=String(tier.p).replace(".",",");
-  $("#tot").textContent=fmt(kg*tier.p);
-  const n=Math.min(kg*3,90); $("#tag").textContent="≈ "+kg*3+" prendas";
-  const box=$("#items");
-  while(shown<n){box.insertAdjacentHTML("beforeend",gm(KINDS[(shown*7+3)%6]));shown++}
-  while(shown>n){box.lastElementChild.remove();shown--}
-}
-rng.addEventListener("input",calc); calc();
-
-/* aparición al hacer scroll */
-const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}}),{threshold:.15});
-document.querySelectorAll(".rv").forEach((e,i)=>{e.style.transitionDelay=(i%4)*70+"ms";io.observe(e)});
+const SUPABASE_URL = "https://wxnsyiuoggwpaedwhbdr.supabase.co";
+const SUPABASE_KEY = "sb_publishable_AN9fkQ7x8mME-oVTVxKv9Q_7hB7q4yM";
 
 /* chat */
-const msgs=$("#msgs");
-const cid = localStorage.cid || (localStorage.cid = (crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random()));
-const seen=new Set();
+const msgs=$("#msgs"), stat=$("#demo"), seen=new Set();
+let sb=null, cid=null;
+const note=t=>{stat.textContent=t;stat.hidden=!t};
 function add(m){
   if(m.id&&seen.has(m.id))return; if(m.id)seen.add(m.id);
   const d=document.createElement("div");
@@ -291,17 +244,27 @@ function add(m){
   msgs.append(d); msgs.scrollTop=msgs.scrollHeight;
 }
 add({sender:"provider",body:"¡Hola! Cuéntame cuántos kilos necesitas y qué tipo de prendas buscas. 👋"});
-let sb=null;
-if(SUPABASE_URL&&SUPABASE_KEY&&window.supabase){
+(async()=>{
+  if(!SUPABASE_URL||!SUPABASE_KEY) return note("Falta configurar SUPABASE_URL y SUPABASE_KEY en el código.");
+  if(!window.supabase) return note("No se pudo cargar Supabase. Recarga la página.");
   sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-  sb.from("messages").select("*").eq("conversation_id",cid).order("created_at").then(({data})=>(data||[]).forEach(add));
+  let {data:{session}}=await sb.auth.getSession();
+  if(!session){
+    const r=await sb.auth.signInAnonymously();
+    if(r.error){sb=null;return note("Chat no disponible: activa «Allow anonymous sign-ins» en Supabase (Authentication).")}
+    session=r.data.session;
+  }
+  cid=session.user.id;
+  const {data}=await sb.from("messages").select("*").eq("conversation_id",cid).order("created_at");
+  (data||[]).forEach(add);
   sb.channel("chat-"+cid).on("postgres_changes",{event:"INSERT",schema:"public",table:"messages",filter:"conversation_id=eq."+cid},p=>add(p.new)).subscribe();
-}else $("#demo").hidden=false;
+})();
 $("#cf").addEventListener("submit",async e=>{
-  e.preventDefault(); const body=$("#ci").value.trim(); if(!body)return; $("#ci").value="";
-  if(sb){const {error}=await sb.from("messages").insert({conversation_id:cid,sender:"client",body});
-    if(error)add({sender:"provider",body:"No se pudo enviar. Inténtalo de nuevo."})}
-  else add({sender:"client",body});
+  e.preventDefault(); const body=$("#ci").value.trim(); if(!body)return;
+  if(!sb||!cid) return note("El chat todavía no está conectado. Espera un momento o recarga la página.");
+  const {data,error}=await sb.from("messages").insert({conversation_id:cid,sender:"client",body}).select().single();
+  if(error) return note("No se pudo enviar el mensaje. Inténtalo de nuevo.");
+  $("#ci").value=""; note(""); add(data);
 });
 </script>
 </body>
